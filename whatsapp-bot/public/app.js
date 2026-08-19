@@ -3,7 +3,9 @@ const $ = (selector) => document.querySelector(selector);
 const connectionLabels = {
   connected: ["Bağlı", "WhatsApp Bağlandı ✓", "status-dot-connected"],
   connecting: ["Bağlanıyor", "WhatsApp bağlanıyor", "status-dot-connecting"],
+  qr: ["QR bekleniyor", "QR kodu okut", "status-dot-connecting"],
   disconnected: ["Bağlantı yok", "Bağlantı yok", "status-dot-disconnected"],
+  error: ["Hata", "Bağlantı hatası", "status-dot-disconnected"],
 };
 
 let currentTargetId = "";
@@ -28,16 +30,46 @@ function showNotice(message, error = false) {
   }, 4500);
 }
 
-async function request(url, options) {
-  const response = await fetch(url, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || "İşlem başarısız.");
+async function request(url, options = {}) {
+  let response;
+  let rawBody;
+
+  try {
+    response = await fetch(url, {
+      cache: "no-store",
+      ...options,
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...(options.headers || {}),
+      },
+    });
+    rawBody = await response.text();
+  } catch {
+    throw new Error("Sunucuya ulaşılamadı.");
   }
-  return data;
+
+  if (!rawBody.trim()) {
+    throw new Error("Sunucudan geçerli cevap alınamadı.");
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    throw new Error("Sunucudan geçerli cevap alınamadı.");
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    throw new Error("Sunucudan geçerli cevap alınamadı.");
+  }
+
+  if (!response.ok || payload.success === false) {
+    throw new Error(payload.error || payload.message || "İşlem başarısız.");
+  }
+
+  return payload.data ?? payload;
 }
 
 function renderStatus(status) {
@@ -75,11 +107,21 @@ function renderQr(qrData) {
     qrContent.innerHTML = '<div class="qr-success">WhatsApp Bağlandı ✓</div><p>QR kod artık gerekli değil.</p>';
     return;
   }
-  if (qrData.qr) {
+  if (qrData.available && qrData.qr) {
     qrContent.innerHTML = `<img src="${qrData.qr}" alt="WhatsApp bağlantı QR kodu" /><p>WhatsApp &gt; Bağlı cihazlar &gt; Cihaz bağla</p>`;
     return;
   }
   qrContent.innerHTML = '<div class="spinner"></div><p>QR kod bekleniyor...</p>';
+}
+
+function renderUnavailableState() {
+  $("#connection-title").textContent = "Panel bağlantı hatası";
+  $("#connection-label").textContent = "Sunucudan geçerli cevap alınamadı";
+  $("#connection-dot").className = "status-dot status-dot-disconnected";
+  $("#account-name").textContent = "Henüz bağlı değil";
+  $("#account-id").textContent = "—";
+  $("#qr-content").innerHTML =
+    '<p>Panel sunucusundan geçerli cevap alınamadı.</p>';
 }
 
 function renderGroups(groupData) {
@@ -151,6 +193,7 @@ async function refreshStatus() {
     renderStatus(status);
     renderQr(qr);
   } catch (error) {
+    renderUnavailableState();
     showNotice(error.message, true);
   }
 }

@@ -1,2 +1,3 @@
 - [Baileys paket güvenliği](baileys-package-security.md) — eski Baileys sürümleri paket güvenlik filtresinde engellenebilir; düzeltilmiş sürüm kullanılmalı.
 - [Express 5 wildcard](express-5-wildcard.md) — Express 5’te `app.get("*")` yerine genel fallback middleware kullanılmalı.
+- [Panel API JSON sözleşmesi](panel-api-json-contract.md) — Panel API’leri her durumda JSON zarfı döndürmeli; istemci gövdeyi metin olarak okuyup güvenle parse etmeli.

@@ -45,6 +45,7 @@ let lastConnectionError = null;
 let groups = [];
 let sentMessages = [];
 const sentScheduleKeys = new Set();
+const API_ERROR_MESSAGE = "Sunucudan geçerli cevap alınamadı.";
 
 function loadJsonFile(filePath, fallback) {
   try {
@@ -101,13 +102,32 @@ function recordSentMessage(category, text, automatic = false) {
 }
 
 function getConnectionStatus() {
-  if (connectionState === "open") {
-    return "connected";
-  }
-  if (connectionState === "connecting") {
-    return "connecting";
-  }
-  return "disconnected";
+  return [
+    "connecting",
+    "qr",
+    "connected",
+    "disconnected",
+    "error",
+  ].includes(connectionState)
+    ? connectionState
+    : "disconnected";
+}
+
+function sendJson(response, statusCode, payload) {
+  response.status(statusCode);
+  response.type("application/json");
+  return response.json(payload);
+}
+
+function sendSuccess(response, data) {
+  return sendJson(response, 200, { success: true, data });
+}
+
+function sendFailure(response, statusCode, error) {
+  return sendJson(response, statusCode, {
+    success: false,
+    error: error || API_ERROR_MESSAGE,
+  });
 }
 
 function log(message) {
@@ -210,7 +230,7 @@ async function sendToTarget(text, category = "test", automatic = false) {
   if (!isTargetConfigured()) {
     throw new Error("Hedef grup seçilmedi.");
   }
-  if (!socket || connectionState !== "open") {
+  if (!socket || connectionState !== "connected") {
     throw new Error("WhatsApp bağlı değil.");
   }
   if (!botEnabled) {
@@ -223,7 +243,12 @@ async function sendToTarget(text, category = "test", automatic = false) {
 }
 
 async function checkSchedule() {
-  if (!socket || connectionState !== "open" || !isTargetConfigured() || !botEnabled) {
+  if (
+    !socket ||
+    connectionState !== "connected" ||
+    !isTargetConfigured() ||
+    !botEnabled
+  ) {
     return;
   }
 
@@ -380,6 +405,7 @@ async function connectToWhatsApp() {
     const { connection, lastDisconnect, qr } = update;
 
     if (qr) {
+      connectionState = "qr";
       try {
         qrDataUrl = await QRCode.toDataURL(qr, {
           width: 360,
@@ -391,13 +417,14 @@ async function connectToWhatsApp() {
         });
         log("Web panel için QR kodu hazır.");
       } catch (error) {
+        connectionState = "error";
         lastConnectionError = `QR oluşturulamadı: ${error.message}`;
         log(lastConnectionError);
       }
     }
 
     if (connection === "open") {
-      connectionState = "open";
+      connectionState = "connected";
       qrDataUrl = null;
       connectedAccount = socket.user
         ? {
@@ -470,12 +497,15 @@ function getTargetGroup() {
 }
 
 function getStatusPayload() {
+  const status = getConnectionStatus();
   return {
-    status: getConnectionStatus(),
+    status,
     connectionState,
+    connected: status === "connected",
     botEnabled,
     qrAvailable: Boolean(qrDataUrl),
     connectedAccount,
+    phone: connectedAccount?.id || null,
     targetGroup: {
       id: CONFIG.targetGroupId,
       name: getTargetGroup()?.subject || null,
@@ -516,21 +546,44 @@ function startWebServer() {
   app.use(express.static(PUBLIC_DIR));
 
   app.get("/api/status", (_request, response) => {
-    response.json(getStatusPayload());
+    return sendSuccess(response, getStatusPayload());
   });
 
   app.get("/api/qr", (_request, response) => {
-    response.json({
+    return sendSuccess(response, {
+      available: Boolean(qrDataUrl) && connectionState === "qr",
       qr: qrDataUrl,
-      connected: connectionState === "open",
+      connected: connectionState === "connected",
     });
   });
 
   app.get("/api/groups", async (_request, response) => {
-    if (socket && connectionState === "open") {
+    if (socket && connectionState === "connected") {
       await printGroups(socket);
     }
-    response.json({ groups, targetGroupId: CONFIG.targetGroupId });
+    return sendSuccess(response, {
+      connected: connectionState === "connected",
+      groups,
+      targetGroupId: CONFIG.targetGroupId,
+    });
+  });
+
+  app.get("/api/settings", (_request, response) => {
+    return sendSuccess(response, {
+      targetGroupId: CONFIG.targetGroupId,
+      morningTime: CONFIG.morningTime,
+      eveningTime: CONFIG.eveningTime,
+      nightTime: CONFIG.nightTime,
+      timezone: CONFIG.timezone,
+      botEnabled,
+    });
+  });
+
+  app.get("/api/messages", (_request, response) => {
+    return sendSuccess(response, {
+      categories: getMessageCounts(),
+      recentMessages: sentMessages,
+    });
   });
 
   app.post("/api/group", (request, response) => {
@@ -540,16 +593,12 @@ function startWebServer() {
       !groupId.endsWith("@g.us") ||
       (groups.length > 0 && !groups.some((group) => group.id === groupId))
     ) {
-      return response.status(400).json({
-        ok: false,
-        message: "Geçerli bir WhatsApp grubu seçilmedi.",
-      });
+      return sendFailure(response, 400, "Geçerli bir WhatsApp grubu seçilmedi.");
     }
 
     CONFIG.targetGroupId = groupId;
     persistSettings();
-    response.json({
-      ok: true,
+    return sendSuccess(response, {
       message: "Hedef grup kaydedildi.",
       targetGroup: getTargetGroup(),
     });
@@ -560,8 +609,7 @@ function startWebServer() {
     botEnabled =
       typeof bodyEnabled === "boolean" ? bodyEnabled : !botEnabled;
     persistSettings();
-    response.json({
-      ok: true,
+    return sendSuccess(response, {
       enabled: botEnabled,
       message: botEnabled ? "Bot aktif edildi." : "Bot pasif edildi.",
     });
@@ -570,51 +618,64 @@ function startWebServer() {
   app.post("/api/test-message", async (_request, response) => {
     try {
       const message = await sendPanelMessage("test");
-      response.json({ ok: true, message: "Test mesajı gönderildi.", sentText: message });
+      return sendSuccess(response, {
+        message: "Test mesajı gönderildi.",
+        sentText: message,
+      });
     } catch (error) {
-      response.status(400).json({ ok: false, message: error.message });
+      return sendFailure(response, 400, error.message);
     }
   });
 
   app.post("/api/send-message", async (request, response) => {
     const category = request.body?.category;
     if (!["test", "morning", "night"].includes(category)) {
-      return response.status(400).json({
-        ok: false,
-        message: "Geçersiz mesaj türü.",
-      });
+      return sendFailure(response, 400, "Geçersiz mesaj türü.");
     }
 
     try {
       const message = await sendPanelMessage(category);
-      response.json({
-        ok: true,
+      return sendSuccess(response, {
         message: "Mesaj gönderildi.",
         sentText: message,
       });
     } catch (error) {
-      response.status(400).json({ ok: false, message: error.message });
+      return sendFailure(response, 400, error.message);
     }
   });
 
   app.post("/api/schedule", (request, response) => {
     const { morning, evening, night } = request.body || {};
     if (![morning, evening, night].every(isValidTime)) {
-      return response.status(400).json({
-        ok: false,
-        message: "Saatleri SS:DD biçiminde gir.",
-      });
+      return sendFailure(response, 400, "Saatleri SS:DD biçiminde gir.");
     }
 
     CONFIG.morningTime = morning;
     CONFIG.eveningTime = evening;
     CONFIG.nightTime = night;
     persistSettings();
-    response.json({ ok: true, message: "Zamanlama ayarları kaydedildi." });
+    return sendSuccess(response, {
+      message: "Zamanlama ayarları kaydedildi.",
+    });
+  });
+
+  app.use("/api", (_request, response) => {
+    return sendFailure(response, 404, "API endpoint bulunamadı.");
   });
 
   app.use((_request, response) => {
     response.sendFile(path.join(PUBLIC_DIR, "index.html"));
+  });
+
+  app.use((error, request, response, next) => {
+    if (request.path.startsWith("/api")) {
+      return sendFailure(
+        response,
+        error.statusCode || 500,
+        error.message || API_ERROR_MESSAGE,
+      );
+    }
+    return next(error);
   });
 
   app.listen(PORT, "0.0.0.0", () => {
