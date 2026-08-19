@@ -1,7 +1,9 @@
 {
-  "targetGroupId": "BURAYA_GRUP_ID",
-  "morningTime": "08:30",
+  "targetGroupId": "120363429549180126@g.us",
+  "morningTime": "07:00",
+  "noonTime": "12:00",
+  "afternoonTime": "15:00",
   "eveningTime": "19:00",
-  "nightTime": "23:30",
+  "nightTime": "00:00",
   "botEnabled": true
 }

@@ -79,6 +79,7 @@ async function request(url, options = {}) {
 function renderStatus(status) {
   const [shortLabel, title, dotClass] =
     connectionLabels[status.status] || connectionLabels.disconnected;
+
   $("#connection-title").textContent = title;
   $("#connection-label").textContent = shortLabel;
   $("#connection-dot").className = `status-dot ${dotClass}`;
@@ -97,9 +98,12 @@ function renderStatus(status) {
   $("#target-state").className = `tag${status.targetGroup?.configured ? "" : " tag-warning"}`;
 
   const schedule = status.schedule || {};
-  $("#morning-time").value = schedule.morning || "08:30";
+
+  $("#morning-time").value = schedule.morning || "07:00";
+  $("#noon-time").value = schedule.noon || "12:00";
+  $("#afternoon-time").value = schedule.afternoon || "15:00";
   $("#evening-time").value = schedule.evening || "19:00";
-  $("#night-time").value = schedule.night || "23:30";
+  $("#night-time").value = schedule.night || "00:00";
 
   renderCounts(status.messageCounts || []);
   renderRecent(status.recentMessages || []);
@@ -107,14 +111,17 @@ function renderStatus(status) {
 
 function renderQr(qrData) {
   const qrContent = $("#qr-content");
+
   if (qrData.connected) {
     qrContent.innerHTML = '<div class="qr-success">WhatsApp Bağlandı ✓</div><p>QR kod artık gerekli değil.</p>';
     return;
   }
+
   if (qrData.available && qrData.qr) {
     qrContent.innerHTML = `<img src="${qrData.qr}" alt="WhatsApp bağlantı QR kodu" /><p>WhatsApp &gt; Bağlı cihazlar &gt; Cihaz bağla</p>`;
     return;
   }
+
   qrContent.innerHTML = '<div class="spinner"></div><p>QR kod bekleniyor...</p>';
 }
 
@@ -131,7 +138,9 @@ function renderUnavailableState() {
 function renderGroups(groupData) {
   const list = $("#groups-list");
   const groupItems = groupData.groups || [];
+
   $("#group-count").textContent = `${groupItems.length} grup`;
+
   if (groupItems.length === 0) {
     list.innerHTML = '<div class="empty-state">WhatsApp bağlandıktan sonra gruplar burada görünecek.</div>';
     return;
@@ -139,6 +148,7 @@ function renderGroups(groupData) {
 
   list.innerHTML = groupItems.map((group) => {
     const selected = group.id === currentTargetId;
+
     return `
       <div class="group-item">
         <div class="group-copy">
@@ -162,7 +172,9 @@ function renderCounts(counts) {
 
 function formatHistoryTime(value) {
   const date = new Date(value);
+
   if (Number.isNaN(date.getTime())) return "—";
+
   return date.toLocaleString("tr-TR", {
     timeZone: "Europe/Istanbul",
     day: "2-digit",
@@ -174,10 +186,12 @@ function formatHistoryTime(value) {
 
 function renderRecent(items) {
   const list = $("#recent-messages");
+
   if (items.length === 0) {
     list.innerHTML = '<div class="empty-state">Henüz gönderilmiş mesaj yok.</div>';
     return;
   }
+
   list.innerHTML = items.map((item) => `
     <div class="recent-item">
       <span class="recent-time">${formatHistoryTime(item.time)}</span>
@@ -194,6 +208,7 @@ async function refreshStatus() {
       request("/api/status"),
       request("/api/qr"),
     ]);
+
     renderStatus(status);
     renderQr(qr);
   } catch (error) {
@@ -205,9 +220,12 @@ async function refreshStatus() {
 async function refreshGroups() {
   try {
     const data = await request("/api/groups");
+
     currentTargetId = data.targetGroupId || currentTargetId;
+
     renderGroups(data);
     await refreshStatus();
+
     showNotice("Gruplar yenilendi.");
   } catch (error) {
     showNotice(error.message, true);
@@ -217,12 +235,17 @@ async function refreshGroups() {
 async function toggleBot() {
   const button = $("#toggle-bot");
   button.disabled = true;
+
   try {
     const status = await request("/api/status");
+
     const result = await request("/api/bot/toggle", {
       method: "POST",
-      body: JSON.stringify({ enabled: !status.botEnabled }),
+      body: JSON.stringify({
+        enabled: !status.botEnabled,
+      }),
     });
+
     showNotice(`✓ ${result.message}`);
     await refreshStatus();
   } catch (error) {
@@ -234,12 +257,17 @@ async function toggleBot() {
 
 async function sendMessage(category, button) {
   button.disabled = true;
+
   try {
     const result = await request("/api/send-message", {
       method: "POST",
       body: JSON.stringify({ category }),
     });
-    showNotice(`✓ ${result.message} ${result.sentText ? `— ${result.sentText}` : ""}`);
+
+    showNotice(
+      `✓ ${result.message} ${result.sentText ? `— ${result.sentText}` : ""}`
+    );
+
     await refreshStatus();
   } catch (error) {
     showNotice(`✗ ${error.message}`, true);
@@ -249,17 +277,26 @@ async function sendMessage(category, button) {
 }
 
 $("#toggle-bot").addEventListener("click", toggleBot);
+
 $("#refresh-groups").addEventListener("click", refreshGroups);
+
 $("#groups-list").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-group-id]");
+
   if (!button) return;
+
   button.disabled = true;
+
   try {
     const result = await request("/api/group", {
       method: "POST",
-      body: JSON.stringify({ groupId: button.dataset.groupId }),
+      body: JSON.stringify({
+        groupId: button.dataset.groupId,
+      }),
     });
+
     showNotice(`✓ ${result.message}`);
+
     await refreshStatus();
     await refreshGroups();
   } catch (error) {
@@ -270,16 +307,21 @@ $("#groups-list").addEventListener("click", async (event) => {
 
 $("#schedule-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+
   const form = new FormData(event.currentTarget);
+
   try {
     const result = await request("/api/schedule", {
       method: "POST",
       body: JSON.stringify({
         morning: form.get("morning"),
+        noon: form.get("noon"),
+        afternoon: form.get("afternoon"),
         evening: form.get("evening"),
         night: form.get("night"),
       }),
     });
+
     showNotice(`✓ ${result.message}`);
   } catch (error) {
     showNotice(`✗ ${error.message}`, true);
@@ -287,10 +329,13 @@ $("#schedule-form").addEventListener("submit", async (event) => {
 });
 
 document.querySelectorAll("[data-message-category]").forEach((button) => {
-  button.addEventListener("click", () => sendMessage(button.dataset.messageCategory, button));
+  button.addEventListener("click", () =>
+    sendMessage(button.dataset.messageCategory, button)
+  );
 });
 
 refreshStatus();
 refreshGroups();
+
 window.setInterval(refreshStatus, 4000);
 window.setInterval(refreshGroups, 15000);

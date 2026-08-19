@@ -88,17 +88,30 @@
           </div>
           <form id="schedule-form" class="schedule-form">
             <label>
-              <span>Günaydın</span>
-              <input id="morning-time" name="morning" type="time" value="08:30" required />
+              <span>Sabah</span>
+              <input id="morning-time" name="morning" type="time" value="07:00" required />
             </label>
+
+            <label>
+              <span>Öğlen</span>
+              <input id="noon-time" name="noon" type="time" value="12:00" required />
+            </label>
+
+            <label>
+              <span>Öğle Sonrası</span>
+              <input id="afternoon-time" name="afternoon" type="time" value="15:00" required />
+            </label>
+
             <label>
               <span>Akşam</span>
               <input id="evening-time" name="evening" type="time" value="19:00" required />
             </label>
+
             <label>
-              <span>İyi geceler</span>
-              <input id="night-time" name="night" type="time" value="23:30" required />
+              <span>Gece</span>
+              <input id="night-time" name="night" type="time" value="00:00" required />
             </label>
+
             <button class="button button-primary" type="submit">Saatleri Kaydet</button>
           </form>
         </article>
