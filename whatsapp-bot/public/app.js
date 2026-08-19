@@ -1,4 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
+const API_BASE = "/bot-api";
 
 const connectionLabels = {
   connected: ["Bağlı", "WhatsApp Bağlandı ✓", "status-dot-connected"],
@@ -35,7 +36,10 @@ async function request(url, options = {}) {
   let rawBody;
 
   try {
-    response = await fetch(url, {
+    const endpoint = url.startsWith("/api/")
+      ? `${API_BASE}${url.slice("/api".length)}`
+      : url;
+    response = await fetch(endpoint, {
       cache: "no-store",
       ...options,
       headers: {

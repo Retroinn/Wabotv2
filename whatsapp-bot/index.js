@@ -130,6 +130,48 @@ function sendFailure(response, statusCode, error) {
   });
 }
 
+function installApiLogging(app) {
+  app.use((request, response, next) => {
+    if (!request.path.startsWith("/api")) {
+      return next();
+    }
+
+    response.on("finish", () => {
+      log(`${request.method} ${request.originalUrl} -> ${response.statusCode}`);
+    });
+    return next();
+  });
+}
+
+function installPreviewApiPrefix(app) {
+  app.use((request, _response, next) => {
+    if (
+      request.url === "/bot-api" ||
+      request.url.startsWith("/bot-api/")
+    ) {
+      request.url = `/api${request.url.slice("/bot-api".length)}`;
+    }
+    return next();
+  });
+}
+
+async function runApiSmokeTests() {
+  for (const endpoint of ["/api/status", "/api/qr", "/api/groups"]) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${PORT}${endpoint}`, {
+        headers: { Accept: "application/json" },
+      });
+      const contentType = response.headers.get("content-type") || "unknown";
+      const body = await response.text();
+      log(
+        `API TEST ${endpoint} -> STATUS: ${response.status} CONTENT-TYPE: ${contentType} BYTES: ${Buffer.byteLength(body)}`,
+      );
+    } catch (error) {
+      log(`API TEST ${endpoint} -> ERROR: ${error.message}`);
+    }
+  }
+}
+
 function log(message) {
   console.log(`[${new Date().toLocaleTimeString("tr-TR")}] ${message}`);
 }
@@ -542,6 +584,8 @@ async function sendPanelMessage(category) {
 
 function startWebServer() {
   const app = express();
+  installPreviewApiPrefix(app);
+  installApiLogging(app);
   app.use(express.json({ limit: "32kb" }));
   app.use(express.static(PUBLIC_DIR));
 
@@ -680,6 +724,10 @@ function startWebServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     log(`Web panel hazır: http://0.0.0.0:${PORT}`);
+    log("API rotaları hazır: /api/status, /api/qr, /api/groups");
+    runApiSmokeTests().catch((error) => {
+      log(`API smoke test hatası: ${error.message}`);
+    });
   });
 }
 
